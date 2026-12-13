@@ -2,6 +2,7 @@ package com.library.ui;
 
 import com.library.model.Book;
 import com.library.model.LibraryItem;
+import com.library.model.Magazine;
 import com.library.service.Library;
 
 import javax.swing.*;
@@ -15,12 +16,14 @@ public class MainFrame extends JFrame {
     private final JTextField searchField = new JTextField(22);
 
     private final DefaultTableModel tableModel = new DefaultTableModel(
-            new String[]{"Title", "Author", "Year", "Genre", "Status"}, 0) {
+            new String[]{"Title", "Author", "Year", "Genre", "Status", "Item"}, 0) {
         @Override
         public boolean isCellEditable(int row, int column) {
             return false;
         }
     };
+
+    private final JTable table = new JTable(tableModel);
 
     public MainFrame() {
         super("Personal Library Manager");
@@ -37,17 +40,22 @@ public class MainFrame extends JFrame {
         searchPanel.add(clearButton);
         add(searchPanel, BorderLayout.NORTH);
 
-        JTable table = new JTable(tableModel);
+        // Each row keeps a reference to its item. Only the first five columns are visible.
+        table.removeColumn(table.getColumn("Item"));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
         add(new JScrollPane(table), BorderLayout.CENTER);
 
-        JButton addBookButton = new JButton("Add book");
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        buttons.add(addBookButton);
+        JButton addButton = new JButton("Add book");
+        JButton editButton = new JButton("Edit");
+        JButton deleteButton = new JButton("Delete");
+
+        buttons.add(addButton);
+        buttons.add(editButton);
+        buttons.add(deleteButton);
         add(buttons, BorderLayout.SOUTH);
 
-        addBookButton.addActionListener(e -> showAddBookForm());
         searchButton.addActionListener(e -> refreshTable());
         searchField.addActionListener(e -> refreshTable());
         clearButton.addActionListener(e -> {
@@ -55,46 +63,129 @@ public class MainFrame extends JFrame {
             refreshTable();
         });
 
+        addButton.addActionListener(e -> showItemForm(null));
+        editButton.addActionListener(e -> {
+            LibraryItem item = getSelectedItem();
+            if (item != null) {
+                showItemForm(item);
+            }
+        });
+        deleteButton.addActionListener(e -> deleteSelectedItem());
+
         refreshTable();
         setSize(800, 450);
         setLocationRelativeTo(null);
     }
 
-    private void showAddBookForm() {
+    private LibraryItem getSelectedItem() {
+        int row = table.getSelectedRow();
+
+        if (row == -1) {
+            JOptionPane.showMessageDialog(this, "Click a row in the table first.");
+            return null;
+        }
+
+        int modelRow = table.convertRowIndexToModel(row);
+        return (LibraryItem) tableModel.getValueAt(modelRow, 5);
+    }
+
+    private void showItemForm(LibraryItem item) {
+        boolean adding = item == null;
+        boolean isMagazine = item instanceof Magazine;
+        String heading = adding ? "Add book" : "Edit item";
+
         JTextField title = new JTextField(20);
         JTextField author = new JTextField(20);
         JTextField year = new JTextField(8);
+        JTextField issue = new JTextField(8);
         JComboBox<String> genre = new JComboBox<>(new String[]{
                 "Fiction", "Nonfiction", "Fantasy", "Mystery", "Biography", "Other"
         });
 
+        if (!adding) {
+            title.setText(item.getTitle());
+            year.setText(String.valueOf(item.getYear()));
+
+            if (item instanceof Book book) {
+                author.setText(book.getAuthor());
+                genre.setSelectedItem(book.getGenre());
+            } else if (item instanceof Magazine magazine) {
+                issue.setText(String.valueOf(magazine.getIssueNumber()));
+            }
+        }
+
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 8));
         form.add(new JLabel("Title"));
         form.add(title);
-        form.add(new JLabel("Author"));
-        form.add(author);
+
+        if (!isMagazine) {
+            form.add(new JLabel("Author"));
+            form.add(author);
+        }
+
         form.add(new JLabel("Year"));
         form.add(year);
-        form.add(new JLabel("Genre"));
-        form.add(genre);
 
-        while (JOptionPane.showConfirmDialog(this, form, "Add book",
+        if (isMagazine) {
+            form.add(new JLabel("Issue number"));
+            form.add(issue);
+        } else {
+            form.add(new JLabel("Genre"));
+            form.add(genre);
+        }
+
+        while (JOptionPane.showConfirmDialog(this, form, heading,
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
                 == JOptionPane.OK_OPTION) {
             try {
-                int publicationYear = Integer.parseInt(year.getText().strip());
-                library.addBook(title.getText(), publicationYear,
-                        author.getText(), (String) genre.getSelectedItem());
-                searchField.setText("");
+                int publicationYear = readNumber(year, "Year");
+
+                if (adding) {
+                    library.addBook(title.getText(), publicationYear,
+                            author.getText(), (String) genre.getSelectedItem());
+                    searchField.setText("");
+                } else if (isMagazine) {
+                    int issueNumber = readNumber(issue, "Issue number");
+                    Magazine changes = new Magazine(item.getId(), title.getText(),
+                            publicationYear, issueNumber);
+                    library.update(item.getId(), changes);
+                } else {
+                    Book changes = new Book(item.getId(), title.getText(),
+                            publicationYear, author.getText(),
+                            (String) genre.getSelectedItem());
+                    library.update(item.getId(), changes);
+                }
+
                 refreshTable();
                 return;
-            } catch (NumberFormatException ex) {
-                JOptionPane.showMessageDialog(this, "Enter a whole number for the year.",
-                        "Check year", JOptionPane.ERROR_MESSAGE);
             } catch (IllegalArgumentException ex) {
                 JOptionPane.showMessageDialog(this, ex.getMessage(),
-                        "Check book details", JOptionPane.ERROR_MESSAGE);
+                        "Check item details", JOptionPane.ERROR_MESSAGE);
             }
+        }
+    }
+
+    private int readNumber(JTextField field, String label) {
+        try {
+            return Integer.parseInt(field.getText().strip());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException(label + " must be a whole number.");
+        }
+    }
+
+    private void deleteSelectedItem() {
+        LibraryItem item = getSelectedItem();
+        if (item == null) {
+            return;
+        }
+
+        int answer = JOptionPane.showConfirmDialog(this,
+                "Delete \"" + item.getTitle() + "\" from your library?",
+                "Confirm delete", JOptionPane.YES_NO_OPTION);
+
+        if (answer == JOptionPane.YES_OPTION) {
+            library.remove(item.getId());
+            refreshTable();
         }
     }
 
@@ -112,7 +203,7 @@ public class MainFrame extends JFrame {
 
             tableModel.addRow(new Object[]{
                     item.getTitle(), author, item.getYear(), genre,
-                    item.isBorrowed() ? "Borrowed" : "Available"
+                    item.isBorrowed() ? "Borrowed" : "Available", item
             });
         }
     }
