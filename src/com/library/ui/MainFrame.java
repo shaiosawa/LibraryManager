@@ -40,84 +40,28 @@ public class MainFrame extends JFrame {
         searchPanel.add(clearButton);
         add(searchPanel, BorderLayout.NORTH);
 
-        // Each row keeps a reference to its item. Only the first five columns are visible.
+        // Keep the item in the model so a filtered row still points to the right item.
         table.removeColumn(table.getColumn("Item"));
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setFillsViewportHeight(true);
         add(new JScrollPane(table), BorderLayout.CENTER);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JButton addButton = new JButton("Add book");
+        JButton addBookButton = new JButton("Add book");
+        JButton addMagazineButton = new JButton("Add magazine");
         JButton editButton = new JButton("Edit");
         JButton deleteButton = new JButton("Delete");
-
-        buttons.add(addButton);
-        buttons.add(editButton);
-        buttons.add(deleteButton);
         JButton borrowButton = new JButton("Borrow");
         JButton returnButton = new JButton("Return");
         JButton detailsButton = new JButton("Details");
 
+        buttons.add(addBookButton);
+        buttons.add(addMagazineButton);
+        buttons.add(editButton);
+        buttons.add(deleteButton);
         buttons.add(borrowButton);
         buttons.add(returnButton);
         buttons.add(detailsButton);
-
-        borrowButton.addActionListener(e -> {
-            LibraryItem item = getSelectedItem();
-            if (item == null) {
-                return;
-            }
-
-            if (item.isBorrowed()) {
-                JOptionPane.showMessageDialog(this,
-                        "This item is already borrowed by " + item.getBorrowerName() + ".");
-                return;
-            }
-
-            String name = JOptionPane.showInputDialog(this,
-                    "Who is borrowing \"" + item.getTitle() + "\"?");
-            if (name == null) {
-                return;
-            }
-
-            try {
-                library.borrow(item.getId(), name);
-                refreshTable();
-            } catch (IllegalArgumentException | IllegalStateException ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(),
-                        "Cannot borrow item", JOptionPane.ERROR_MESSAGE);
-            }
-        });
-
-        returnButton.addActionListener(e -> {
-            LibraryItem item = getSelectedItem();
-            if (item == null) {
-                return;
-            }
-
-            try {
-                library.returnItem(item.getId());
-                refreshTable();
-            } catch (IllegalStateException ex) {
-                JOptionPane.showMessageDialog(this, ex.getMessage(),
-                        "Cannot return item", JOptionPane.ERROR_MESSAGE);
-            }
-        });
-
-        detailsButton.addActionListener(e -> {
-            LibraryItem item = getSelectedItem();
-            if (item == null) {
-                return;
-            }
-
-            String status = item.isBorrowed()
-                    ? "Borrowed by " + item.getBorrowerName()
-                    : "Available";
-
-            JOptionPane.showMessageDialog(this,
-                    item.getDetails() + "\nStatus: " + status,
-                    "Item details", JOptionPane.INFORMATION_MESSAGE);
-        });
         add(buttons, BorderLayout.SOUTH);
 
         searchButton.addActionListener(e -> refreshTable());
@@ -127,14 +71,20 @@ public class MainFrame extends JFrame {
             refreshTable();
         });
 
-        addButton.addActionListener(e -> showItemForm(null));
+        addBookButton.addActionListener(e -> showItemForm(null, false));
+        addMagazineButton.addActionListener(e -> showItemForm(null, true));
+
         editButton.addActionListener(e -> {
             LibraryItem item = getSelectedItem();
             if (item != null) {
-                showItemForm(item);
+                showItemForm(item, item instanceof Magazine);
             }
         });
+
         deleteButton.addActionListener(e -> deleteSelectedItem());
+        borrowButton.addActionListener(e -> borrowSelectedItem());
+        returnButton.addActionListener(e -> returnSelectedItem());
+        detailsButton.addActionListener(e -> showDetails());
 
         refreshTable();
         setSize(800, 450);
@@ -153,10 +103,12 @@ public class MainFrame extends JFrame {
         return (LibraryItem) tableModel.getValueAt(modelRow, 5);
     }
 
-    private void showItemForm(LibraryItem item) {
+    private void showItemForm(LibraryItem item, boolean isMagazine) {
         boolean adding = item == null;
-        boolean isMagazine = item instanceof Magazine;
-        String heading = adding ? "Add book" : "Edit item";
+        String heading = "Edit item";
+        if (adding) {
+            heading = isMagazine ? "Add magazine" : "Add book";
+        }
 
         JTextField title = new JTextField(20);
         JTextField author = new JTextField(20);
@@ -204,22 +156,32 @@ public class MainFrame extends JFrame {
             try {
                 int publicationYear = readNumber(year, "Year");
 
-                if (adding) {
-                    library.addBook(title.getText(), publicationYear,
-                            author.getText(), (String) genre.getSelectedItem());
-                    searchField.setText("");
-                } else if (isMagazine) {
+                if (isMagazine) {
                     int issueNumber = readNumber(issue, "Issue number");
-                    Magazine changes = new Magazine(item.getId(), title.getText(),
-                            publicationYear, issueNumber);
-                    library.update(item.getId(), changes);
+
+                    if (adding) {
+                        library.addMagazine(title.getText(), publicationYear, issueNumber);
+                    } else {
+                        Magazine edited = new Magazine(item.getId(), title.getText(),
+                                publicationYear, issueNumber);
+                        library.update(item.getId(), edited);
+                    }
                 } else {
-                    Book changes = new Book(item.getId(), title.getText(),
-                            publicationYear, author.getText(),
-                            (String) genre.getSelectedItem());
-                    library.update(item.getId(), changes);
+                    String selectedGenre = (String) genre.getSelectedItem();
+
+                    if (adding) {
+                        library.addBook(title.getText(), publicationYear,
+                                author.getText(), selectedGenre);
+                    } else {
+                        Book edited = new Book(item.getId(), title.getText(),
+                                publicationYear, author.getText(), selectedGenre);
+                        library.update(item.getId(), edited);
+                    }
                 }
 
+                if (adding) {
+                    searchField.setText("");
+                }
                 refreshTable();
                 return;
             } catch (IllegalArgumentException ex) {
@@ -251,6 +213,63 @@ public class MainFrame extends JFrame {
             library.remove(item.getId());
             refreshTable();
         }
+    }
+
+    private void borrowSelectedItem() {
+        LibraryItem item = getSelectedItem();
+        if (item == null) {
+            return;
+        }
+
+        if (item.isBorrowed()) {
+            JOptionPane.showMessageDialog(this,
+                    "This item is already borrowed by " + item.getBorrowerName() + ".");
+            return;
+        }
+
+        String name = JOptionPane.showInputDialog(this,
+                "Who is borrowing \"" + item.getTitle() + "\"?");
+        if (name == null) {
+            return;
+        }
+
+        try {
+            library.borrow(item.getId(), name);
+            refreshTable();
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(),
+                    "Cannot borrow item", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void returnSelectedItem() {
+        LibraryItem item = getSelectedItem();
+        if (item == null) {
+            return;
+        }
+
+        try {
+            library.returnItem(item.getId());
+            refreshTable();
+        } catch (IllegalStateException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(),
+                    "Cannot return item", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void showDetails() {
+        LibraryItem item = getSelectedItem();
+        if (item == null) {
+            return;
+        }
+
+        String status = item.isBorrowed()
+                ? "Borrowed by " + item.getBorrowerName()
+                : "Available";
+
+        JOptionPane.showMessageDialog(this,
+                item.getDetails() + "\nStatus: " + status,
+                "Item details", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void refreshTable() {
