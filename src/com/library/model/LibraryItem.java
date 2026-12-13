@@ -1,5 +1,5 @@
 package com.library.model;
-public abstract class LibraryItem {
+public abstract class LibraryItem implements Borrowable {
     private int id;
     private String title;
 
@@ -46,4 +46,34 @@ public abstract class LibraryItem {
     }
 
     private int year;
+    private String borrowerName;
+
+    @Override
+    public void borrow(String name) {
+        if (isBorrowed()) {
+            throw new IllegalStateException("This item is already borrowed.");
+        }
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Please enter the borrower's name.");
+        }
+        borrowerName = name.strip();
+    }
+
+    @Override
+    public void returnItem() {
+        if (!isBorrowed()) {
+            throw new IllegalStateException("This item is already available.");
+        }
+        borrowerName = null;
+    }
+
+    @Override
+    public boolean isBorrowed() {
+        return borrowerName != null;
+    }
+
+    public String getBorrowerName() {
+        return borrowerName;
+    }
+
 }
