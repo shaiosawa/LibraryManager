@@ -54,6 +54,70 @@ public class MainFrame extends JFrame {
         buttons.add(addButton);
         buttons.add(editButton);
         buttons.add(deleteButton);
+        JButton borrowButton = new JButton("Borrow");
+        JButton returnButton = new JButton("Return");
+        JButton detailsButton = new JButton("Details");
+
+        buttons.add(borrowButton);
+        buttons.add(returnButton);
+        buttons.add(detailsButton);
+
+        borrowButton.addActionListener(e -> {
+            LibraryItem item = getSelectedItem();
+            if (item == null) {
+                return;
+            }
+
+            if (item.isBorrowed()) {
+                JOptionPane.showMessageDialog(this,
+                        "This item is already borrowed by " + item.getBorrowerName() + ".");
+                return;
+            }
+
+            String name = JOptionPane.showInputDialog(this,
+                    "Who is borrowing \"" + item.getTitle() + "\"?");
+            if (name == null) {
+                return;
+            }
+
+            try {
+                library.borrow(item.getId(), name);
+                refreshTable();
+            } catch (IllegalArgumentException | IllegalStateException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(),
+                        "Cannot borrow item", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        returnButton.addActionListener(e -> {
+            LibraryItem item = getSelectedItem();
+            if (item == null) {
+                return;
+            }
+
+            try {
+                library.returnItem(item.getId());
+                refreshTable();
+            } catch (IllegalStateException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(),
+                        "Cannot return item", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+
+        detailsButton.addActionListener(e -> {
+            LibraryItem item = getSelectedItem();
+            if (item == null) {
+                return;
+            }
+
+            String status = item.isBorrowed()
+                    ? "Borrowed by " + item.getBorrowerName()
+                    : "Available";
+
+            JOptionPane.showMessageDialog(this,
+                    item.getDetails() + "\nStatus: " + status,
+                    "Item details", JOptionPane.INFORMATION_MESSAGE);
+        });
         add(buttons, BorderLayout.SOUTH);
 
         searchButton.addActionListener(e -> refreshTable());
